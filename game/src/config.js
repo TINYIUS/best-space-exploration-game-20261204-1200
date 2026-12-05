@@ -17,6 +17,11 @@ export const MISSION_SECONDS = 480;
 /** How many charted sites complete the survey. */
 export const QUOTA = 6;
 
+/** How many drifting signal anomalies appear in a run, each worth bonus credits. */
+export const ANOMALY_COUNT = 3;
+/** Credits resolving one stray signal pays. */
+export const ANOMALY_CREDITS = 40;
+
 /** Seconds a scan takes while the ship holds inside a site's scan ring. */
 export const SCAN_SECONDS = 2.5;
 
@@ -65,11 +70,13 @@ export const SITES = [
   { id: 'meridian', name: 'Port Meridian', kind: 'depot', x: 420, y: 1980, radius: 66, credits: 0, fuelBonus: 0, blurb: 'Home berth. Dock here to refuel.' },
   { id: 'emberfall', name: 'Emberfall', kind: 'volcanic', x: 850, y: 650, radius: 62, credits: 180, fuelBonus: 0, blurb: 'a volcanic world, its lava flows rich in rare metals' },
   { id: 'tessellate', name: 'Tessellate', kind: 'ringed', x: 1750, y: 420, radius: 86, credits: 150, fuelBonus: 0, blurb: 'a banded giant wearing a bright ring of ice' },
-  { id: 'veilmoth', name: "Kethra's Veil", kind: 'nebula', x: 2650, y: 640, radius: 120, credits: 200, fuelBonus: 0, blurb: 'a violet nebula humming with charged dust' },
+  { id: 'veilmoth', name: "Kethra's Veil", kind: 'nebula', x: 2650, y: 640, radius: 120, credits: 200, fuelBonus: 0, bonus: 60, bonusText: 'a charged-dust sample', blurb: 'a violet nebula humming with charged dust' },
   { id: 'bluehour', name: 'Bluehour', kind: 'ocean', x: 2950, y: 1350, radius: 70, credits: 140, fuelBonus: 0, blurb: 'an ocean world under a thin blue sky' },
   { id: 'shardfield', name: 'Shardfield', kind: 'asteroids', x: 2400, y: 1960, radius: 110, credits: 120, fuelBonus: 25, blurb: 'a drifting field of ice-rich rock' },
-  { id: 'hollowchoir', name: 'The Hollow Choir', kind: 'derelict', x: 1350, y: 1450, radius: 58, credits: 220, fuelBonus: 0, blurb: 'a silent derelict station, its logs intact' },
+  { id: 'hollowchoir', name: 'The Hollow Choir', kind: 'derelict', x: 1350, y: 1450, radius: 58, credits: 220, fuelBonus: 0, bonus: 80, bonusText: 'a black-box recorder', blurb: 'a silent derelict station, its logs intact' },
   { id: 'gallowglass', name: 'Gallowglass', kind: 'comet', x: 620, y: 1180, radius: 34, credits: 160, fuelBonus: 0, blurb: 'a slow comet trailing frozen volatiles' },
+  { id: 'aurorashelf', name: 'Aurora Shelf', kind: 'ice', x: 3120, y: 420, radius: 64, credits: 170, fuelBonus: 0, blurb: 'an ice shelf under a restless aurora' },
+  { id: 'stormheart', name: 'Stormheart', kind: 'storm', x: 1980, y: 2130, radius: 92, credits: 190, fuelBonus: 0, blurb: 'a storm giant with a heart of lightning' },
 ];
 
 /** Floating ice shards that top up fuel when the ship flies through them. */
@@ -96,6 +103,9 @@ export const PALETTE = {
   text: '#eef1f5',
   muted: '#9aa7c2',
   scanRing: '#7fe7ff',
+  anomaly: '#ffd76a',
+  aurora: '#7dffb0',
+  stormSpot: '#ff8a5c',
   danger: '#ff7a5c',
   siteUncharted: '#ffd76a',
   siteCharted: '#59d8c9',
