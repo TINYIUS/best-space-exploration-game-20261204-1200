@@ -148,6 +148,27 @@ export function createRenderer(canvas) {
       ctx.fillRect(screenX, screenY, size, size);
     }
     ctx.globalAlpha = 1;
+
+    // A shooting star every few seconds, placed by the clock so a staged
+    // scene always draws the same streak in the same frame.
+    const cycle = Math.floor(state.time / 9);
+    const cycleT = state.time % 9;
+    if (cycleT < 0.7) {
+      const seedX = ((cycle * 733) % 1100 + 1100) % 1100 + 40;
+      const seedY = ((cycle * 911) % 420 + 420) % 420 + 40;
+      const progress = cycleT / 0.7;
+      const headX = seedX + progress * 130;
+      const headY = seedY + progress * 70;
+      const streak = ctx.createLinearGradient(headX, headY, headX - 130, headY - 70);
+      streak.addColorStop(0, `rgba(230, 240, 255, ${0.85 * (1 - progress)})`);
+      streak.addColorStop(1, 'rgba(230, 240, 255, 0)');
+      ctx.strokeStyle = streak;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(headX, headY);
+      ctx.lineTo(headX - 130, headY - 70);
+      ctx.stroke();
+    }
   }
 
   function drawSite(state, site, position) {
@@ -211,6 +232,25 @@ export function createRenderer(canvas) {
       ctx.fillStyle = '#202635';
       ctx.fillRect(-r * 1.5, -r * 0.12, r * 0.5, r * 0.24);
       ctx.fillRect(r * 1.0, -r * 0.12, r * 0.5, r * 0.24);
+      // Lit windows: a few crew decks still have power.
+      ctx.fillStyle = '#ffd76a';
+      for (let k = 0; k < 5; k += 1) {
+        const wx = -r * 0.9 + k * r * 0.42;
+        ctx.globalAlpha = 0.5 + 0.4 * Math.sin(t * 1.3 + k * 2.1);
+        ctx.fillRect(wx, -r * 0.08, Math.max(2, r * 0.09), Math.max(2, r * 0.09));
+      }
+      ctx.globalAlpha = 1;
+      // Hull panel seams.
+      ctx.strokeStyle = 'rgba(160, 170, 195, 0.5)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.6, -r * 0.22);
+      ctx.lineTo(-r * 0.6, r * 0.22);
+      ctx.moveTo(r * 0.1, -r * 0.22);
+      ctx.lineTo(r * 0.1, r * 0.22);
+      ctx.moveTo(r * 0.7, -r * 0.22);
+      ctx.lineTo(r * 0.7, r * 0.22);
+      ctx.stroke();
       ctx.strokeStyle = '#8b93a3';
       ctx.lineWidth = 1.5;
       ctx.beginPath();
@@ -252,11 +292,26 @@ export function createRenderer(canvas) {
       ctx.arc(pos.x, pos.y, r * 0.3, 0, TAU);
       ctx.fill();
     } else {
-      // Planets: a shaded sphere with its own surface story.
+      // Planets: an atmosphere halo, then a shaded sphere with its own surface story.
+      const haloColor =
+        site.kind === 'volcanic' ? '255, 110, 60'
+        : site.kind === 'ocean' ? '90, 160, 255'
+        : site.kind === 'ice' ? '140, 220, 255'
+        : site.kind === 'storm' ? '255, 170, 110'
+        : '255, 220, 150';
+      const halo = ctx.createRadialGradient(pos.x, pos.y, r * 0.85, pos.x, pos.y, r * 1.45);
+      halo.addColorStop(0, `rgba(${haloColor}, 0)`);
+      halo.addColorStop(0.72, `rgba(${haloColor}, 0.16)`);
+      halo.addColorStop(1, `rgba(${haloColor}, 0)`);
+      ctx.fillStyle = halo;
+      ctx.fillRect(pos.x - r * 1.5, pos.y - r * 1.5, r * 3, r * 3);
+
       const glow = ctx.createRadialGradient(pos.x - r * 0.3, pos.y - r * 0.3, r * 0.1, pos.x, pos.y, r * 1.25);
-      if (site.kind === 'volcanic') glow.addColorStop(0, 'rgba(255, 110, 60, 0.25)');
-      else if (site.kind === 'ocean') glow.addColorStop(0, 'rgba(90, 160, 255, 0.22)');
-      else glow.addColorStop(0, 'rgba(255, 220, 150, 0.18)');
+      if (site.kind === 'volcanic') glow.addColorStop(0, 'rgba(255, 110, 60, 0.3)');
+      else if (site.kind === 'ocean') glow.addColorStop(0, 'rgba(90, 160, 255, 0.26)');
+      else if (site.kind === 'ice') glow.addColorStop(0, 'rgba(140, 220, 255, 0.26)');
+      else if (site.kind === 'storm') glow.addColorStop(0, 'rgba(255, 170, 110, 0.24)');
+      else glow.addColorStop(0, 'rgba(255, 220, 150, 0.2)');
       glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = glow;
       ctx.fillRect(pos.x - r * 1.3, pos.y - r * 1.3, r * 2.6, r * 2.6);
@@ -275,12 +330,23 @@ export function createRenderer(canvas) {
         ctx.beginPath();
         ctx.arc(pos.x + r * 0.4, pos.y + r * 0.35, r * 0.4, 0, TAU);
         ctx.fill();
-        ctx.strokeStyle = '#ff8a3d';
-        ctx.lineWidth = Math.max(1.5, 2.5 * camera.zoom);
+        ctx.strokeStyle = '#ff9a3d';
+        ctx.lineWidth = Math.max(2, 3 * camera.zoom);
+        ctx.shadowColor = '#ff6a1e';
+        ctx.shadowBlur = 12 * camera.zoom;
         for (const crack of site.deco.cracks) {
           ctx.beginPath();
           ctx.arc(pos.x, pos.y, r * crack.len, crack.a, crack.a + 0.9);
           ctx.stroke();
+        }
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = '#ffb347';
+        for (const ember of site.deco.embers) {
+          const ex = pos.x + Math.cos(ember.a) * r * ember.r;
+          const ey = pos.y + Math.sin(ember.a) * r * ember.r;
+          ctx.beginPath();
+          ctx.arc(ex, ey, ember.size * camera.zoom, 0, TAU);
+          ctx.fill();
         }
       } else if (site.kind === 'ringed') {
         const bands = ['#d8b98a', '#c9a06a', '#e8d3a8', '#b98d5e', '#e2c491', '#cfa878'];
@@ -293,9 +359,18 @@ export function createRenderer(canvas) {
         ctx.beginPath();
         ctx.ellipse(pos.x - r * 0.2, pos.y - r * 0.45, r * 0.75, r * 0.3, -0.4, 0, TAU);
         ctx.fill();
+        ctx.strokeStyle = 'rgba(120, 85, 40, 0.5)';
+        ctx.lineWidth = Math.max(1, 2 * camera.zoom);
+        ctx.beginPath();
+        ctx.ellipse(pos.x + r * 0.25, pos.y + r * 0.3, r * 0.4, r * 0.18, -0.3, 0, TAU);
+        ctx.stroke();
       } else if (site.kind === 'ocean') {
         ctx.fillStyle = '#1d5fae';
         ctx.fillRect(pos.x - r, pos.y - r, r * 2, r * 2);
+        ctx.fillStyle = '#2f7fd0';
+        ctx.beginPath();
+        ctx.ellipse(pos.x - r * 0.3, pos.y + r * 0.1, r * 0.55, r * 0.3, 0.4, 0, TAU);
+        ctx.fill();
         ctx.strokeStyle = 'rgba(140, 200, 255, 0.75)';
         ctx.lineWidth = Math.max(1.5, 3 * camera.zoom);
         for (const swirl of site.deco.swirls) {
@@ -303,13 +378,73 @@ export function createRenderer(canvas) {
           ctx.arc(pos.x, pos.y, r * swirl.r, swirl.a, swirl.a + 1.8);
           ctx.stroke();
         }
-        ctx.fillStyle = 'rgba(240, 248, 255, 0.85)';
+        ctx.strokeStyle = 'rgba(240, 248, 255, 0.55)';
+        ctx.lineWidth = Math.max(1.5, 4 * camera.zoom);
+        for (const cloud of site.deco.clouds) {
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, r * cloud.r, cloud.a, cloud.a + cloud.len);
+          ctx.stroke();
+        }
+        ctx.fillStyle = 'rgba(240, 248, 255, 0.9)';
         ctx.beginPath();
         ctx.ellipse(pos.x, pos.y - r * 0.88, r * 0.55, r * 0.2, 0, 0, TAU);
         ctx.fill();
         ctx.beginPath();
         ctx.ellipse(pos.x, pos.y + r * 0.88, r * 0.55, r * 0.2, 0, 0, TAU);
         ctx.fill();
+        // Sun glint on the water.
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+        ctx.beginPath();
+        ctx.ellipse(pos.x - r * 0.35, pos.y - r * 0.4, r * 0.22, r * 0.1, -0.5, 0, TAU);
+        ctx.fill();
+      } else if (site.kind === 'ice') {
+        ctx.fillStyle = '#a8cfe0';
+        ctx.fillRect(pos.x - r, pos.y - r, r * 2, r * 2);
+        ctx.fillStyle = '#d7ecf5';
+        ctx.beginPath();
+        ctx.ellipse(pos.x - r * 0.2, pos.y - r * 0.3, r * 0.6, r * 0.35, 0.3, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = '#7fb2cc';
+        ctx.beginPath();
+        ctx.ellipse(pos.x + r * 0.35, pos.y + r * 0.35, r * 0.5, r * 0.28, -0.4, 0, TAU);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(90, 160, 200, 0.8)';
+        ctx.lineWidth = Math.max(1.5, 3 * camera.zoom);
+        for (const swirl of site.deco.swirls) {
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, r * swirl.r, swirl.a, swirl.a + 1.6);
+          ctx.stroke();
+        }
+        // The aurora: green arcs shimmering just off the limb.
+        for (const arc of site.deco.arcs) {
+          const shimmer = 0.35 + 0.25 * Math.sin(t * 1.8 + arc.a * 3);
+          ctx.strokeStyle = `rgba(125, 255, 176, ${shimmer})`;
+          ctx.lineWidth = Math.max(2, 4 * camera.zoom);
+          ctx.beginPath();
+          ctx.arc(pos.x, pos.y, r * arc.r, arc.a, arc.a + 1.4);
+          ctx.stroke();
+        }
+      } else if (site.kind === 'storm') {
+        const bands = ['#c98d5f', '#e0b183', '#a06a45', '#e8c491', '#b57e52', '#d9a06a', '#96603c'];
+        for (let i = 0; i < 7; i += 1) {
+          ctx.fillStyle = bands[i];
+          const y0 = pos.y - r + (i * 2 * r) / 7;
+          ctx.fillRect(pos.x - r, y0, r * 2, (2 * r) / 7 + 1);
+        }
+        // The heart: a great oval storm, rust-red, slowly turning.
+        ctx.save();
+        ctx.translate(pos.x + r * 0.15, pos.y + r * 0.28);
+        ctx.rotate(0.15 + Math.sin(t * 0.2) * 0.05);
+        ctx.fillStyle = '#c95f3d';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r * 0.34, r * 0.2, 0, 0, TAU);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 200, 160, 0.7)';
+        ctx.lineWidth = Math.max(1.5, 3 * camera.zoom);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r * 0.26, r * 0.14, 0, 0, TAU);
+        ctx.stroke();
+        ctx.restore();
       }
       // Night side shading on every sphere.
       const shade = ctx.createLinearGradient(pos.x - r, pos.y - r, pos.x + r, pos.y + r);
@@ -324,12 +459,12 @@ export function createRenderer(canvas) {
         ctx.save();
         ctx.translate(pos.x, pos.y);
         ctx.rotate(-0.32);
-        ctx.strokeStyle = 'rgba(232, 211, 168, 0.85)';
+        ctx.strokeStyle = 'rgba(232, 211, 168, 0.9)';
         ctx.lineWidth = Math.max(2, 7 * camera.zoom);
         ctx.beginPath();
         ctx.ellipse(0, 0, r * 1.55, r * 0.34, 0, 0, TAU);
         ctx.stroke();
-        ctx.strokeStyle = 'rgba(232, 211, 168, 0.35)';
+        ctx.strokeStyle = 'rgba(232, 211, 168, 0.4)';
         ctx.lineWidth = Math.max(1, 3 * camera.zoom);
         ctx.beginPath();
         ctx.ellipse(0, 0, r * 1.78, r * 0.42, 0, 0, TAU);
@@ -375,6 +510,10 @@ export function createRenderer(canvas) {
     const ship = state.ship;
     const near = Math.hypot(ship.x - position.x, ship.y - position.y) < 900;
     if (!overview && !near && site.kind !== 'depot') return;
+    // On the title screen a label under the big title would be unreadable.
+    if (overview && pos.y - r - 26 < 108 && pos.x > 300 && pos.x < 960) return;
+    // In play a label at the very bottom would sit on the hints line.
+    if (!overview && pos.y - r - 8 > FIELD.height - 32) return;
     ctx.font = `600 ${overview ? 15 : 13}px ${FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
@@ -403,6 +542,52 @@ export function createRenderer(canvas) {
       ctx.fillRect(-size / 2, -size / 2, size, size);
       ctx.globalAlpha = 1;
       ctx.restore();
+    }
+  }
+
+  function drawAnomalies(state) {
+    for (const anomaly of state.anomalies) {
+      if (anomaly.taken) continue;
+      const pos = worldToScreen(anomaly.x, anomaly.y);
+      if (pos.x < -30 || pos.x > FIELD.width + 30 || pos.y < -30 || pos.y > FIELD.height + 30) continue;
+      const pulse = 0.6 + 0.4 * Math.sin(state.time * 2.6 + anomaly.phase);
+      const ringR = (14 + 6 * Math.sin(state.time * 2.6 + anomaly.phase)) * camera.zoom;
+      ctx.strokeStyle = `rgba(255, 215, 106, ${0.35 + 0.35 * pulse})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, ringR, 0, TAU);
+      ctx.stroke();
+      ctx.save();
+      ctx.translate(pos.x, pos.y);
+      ctx.rotate(Math.PI / 4 + state.time * 0.4);
+      ctx.fillStyle = PALETTE.anomaly;
+      const size = 9 * camera.zoom;
+      ctx.fillRect(-size / 2, -size / 2, size, size);
+      ctx.restore();
+      ctx.font = `700 ${Math.max(11, 12 * camera.zoom)}px ${FONT}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = PALETTE.anomaly;
+      ctx.fillText('SIGNAL', pos.x, pos.y + 16 * camera.zoom);
+      ctx.textAlign = 'left';
+    }
+  }
+
+  function drawShockwaves(state) {
+    for (const wave of state.shockwaves) {
+      const pos = worldToScreen(wave.x, wave.y);
+      const progress = wave.t / 1.2;
+      const radius = wave.maxR * camera.zoom * progress;
+      ctx.strokeStyle = `rgba(255, 215, 106, ${0.7 * (1 - progress)})`;
+      ctx.lineWidth = 3.5 * (1 - progress) + 0.5;
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, radius, 0, TAU);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(127, 231, 255, ${0.4 * (1 - progress)})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, radius * 0.82, 0, TAU);
+      ctx.stroke();
     }
   }
 
@@ -602,6 +787,14 @@ export function createRenderer(canvas) {
     ctx.fillStyle = state.charted >= QUOTA ? PALETTE.accent : PALETTE.text;
     ctx.fillText(`${state.charted}/${QUOTA}`, 922, 24);
 
+    const signalsDone = state.anomalies.filter((entry) => entry.taken).length;
+    ctx.font = `700 12px ${FONT}`;
+    ctx.fillStyle = PALETTE.muted;
+    ctx.fillText('SIGNALS', 984, 24);
+    ctx.font = `700 16px ${FONT_MONO}`;
+    ctx.fillStyle = signalsDone > 0 ? PALETTE.anomaly : PALETTE.text;
+    ctx.fillText(`${signalsDone}/${state.anomalies.length}`, 1050, 24);
+
     ctx.font = `600 12px ${FONT}`;
     ctx.fillStyle = PALETTE.muted;
     ctx.textAlign = 'right';
@@ -747,43 +940,66 @@ export function createRenderer(canvas) {
   }
 
   function drawTitle(state, best) {
-    ctx.fillStyle = 'rgba(4, 8, 26, 0.5)';
+    // A light veil only: the whole Reach stays visible behind the title,
+    // with the survey's natural route drawn across it in dashed gold.
+    ctx.fillStyle = 'rgba(4, 8, 26, 0.22)';
     ctx.fillRect(0, 0, FIELD.width, FIELD.height);
-    const panelX = FIELD.width / 2 - 330;
-    const panelY = 128;
-    drawPanel(panelX, panelY, 660, 452);
+    const routeIds = ['meridian', 'hollowchoir', 'emberfall', 'tessellate', 'veilmoth', 'bluehour'];
+    ctx.strokeStyle = 'rgba(255, 215, 106, 0.4)';
+    ctx.setLineDash([8, 8]);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    routeIds.forEach((id, i) => {
+      const site = state.sites.find((entry) => entry.id === id);
+      if (!site) return;
+      const pos = worldToScreen(site.x, site.y);
+      if (i === 0) ctx.moveTo(pos.x, pos.y);
+      else ctx.lineTo(pos.x, pos.y);
+    });
+    ctx.stroke();
+    ctx.setLineDash([]);
+    routeIds.forEach((id, i) => {
+      if (i === 0) return;
+      const site = state.sites.find((entry) => entry.id === id);
+      if (!site) return;
+      const pos = worldToScreen(site.x, site.y);
+      ctx.fillStyle = 'rgba(255, 215, 106, 0.85)';
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, 4, 0, TAU);
+      ctx.fill();
+    });
+
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    ctx.font = `800 46px ${FONT}`;
+    ctx.font = `800 54px ${FONT}`;
+    ctx.fillStyle = 'rgba(4, 8, 26, 0.65)';
+    ctx.fillText('FARLIGHT SURVEY', FIELD.width / 2 + 2, 50);
     ctx.fillStyle = PALETTE.text;
-    ctx.fillText('FARLIGHT SURVEY', FIELD.width / 2, panelY + 30);
-    ctx.font = `600 17px ${FONT}`;
+    ctx.fillText('FARLIGHT SURVEY', FIELD.width / 2, 48);
+    ctx.font = `600 18px ${FONT}`;
     ctx.fillStyle = PALETTE.accent;
-    ctx.fillText('Chart the Vireo Reach aboard the survey ship SS Lumen', FIELD.width / 2, panelY + 88);
-    ctx.font = `15px ${FONT}`;
-    ctx.fillStyle = PALETTE.text;
-    const story = [
-      'Six sites wait out there — a volcanic world, a ringed giant, a silent',
-      'derelict, a violet nebula and more. Fuel is precious and the survey',
-      'window is eight minutes. Scan what you find, mind your tank, and',
-      'bring the Reach home in the log.',
-    ];
-    story.forEach((line, i) => ctx.fillText(line, FIELD.width / 2, panelY + 132 + i * 22));
-    ctx.font = `600 14px ${FONT}`;
-    ctx.fillStyle = PALETTE.muted;
-    ctx.fillText('WASD / arrows — thrust      Click — set course      E — scan      P — pause', FIELD.width / 2, panelY + 240);
-    ctx.fillText('Dock at Port Meridian to refuel  ·  Ice shards top up the tank', FIELD.width / 2, panelY + 266);
-    const pulse = 0.65 + 0.35 * Math.sin(state.time * 3);
-    ctx.globalAlpha = pulse;
-    ctx.font = `800 20px ${FONT}`;
-    ctx.fillStyle = PALETTE.credits;
-    ctx.fillText('PRESS SPACE OR CLICK TO LAUNCH', FIELD.width / 2, panelY + 316);
-    ctx.globalAlpha = 1;
+    ctx.fillText('Chart the Vireo Reach aboard the survey ship SS Lumen', FIELD.width / 2, 114);
     if (best > 0) {
       ctx.font = `600 14px ${FONT}`;
       ctx.fillStyle = PALETTE.muted;
-      ctx.fillText(`Best survey so far: ${best} credits`, FIELD.width / 2, panelY + 356);
+      ctx.fillText(`Best survey so far: ${best} credits`, FIELD.width / 2, 142);
     }
+
+    // The briefing strip along the bottom; the map stays in view above it.
+    drawPanel(90, 548, 1100, 140);
+    ctx.font = `15px ${FONT}`;
+    ctx.fillStyle = PALETTE.text;
+    ctx.fillText('Six sites wait out there — a volcanic world, a ringed giant, a silent derelict, a violet nebula and more.', FIELD.width / 2, 568);
+    ctx.fillText('Fuel is precious and the survey window is eight minutes. Scan what you find, mind your tank, bring the Reach home in the log.', FIELD.width / 2, 592);
+    ctx.font = `600 13px ${FONT}`;
+    ctx.fillStyle = PALETTE.muted;
+    ctx.fillText('WASD / arrows — thrust      Click — set course      E — scan      P — pause      Dock at Port Meridian to refuel · Ice shards top up the tank · Chase stray signals', FIELD.width / 2, 624);
+    const pulse = 0.65 + 0.35 * Math.sin(state.time * 3);
+    ctx.globalAlpha = pulse;
+    ctx.font = `800 19px ${FONT}`;
+    ctx.fillStyle = PALETTE.credits;
+    ctx.fillText('PRESS SPACE OR CLICK TO LAUNCH', FIELD.width / 2, 650);
+    ctx.globalAlpha = 1;
     ctx.textAlign = 'left';
   }
 
@@ -823,15 +1039,18 @@ export function createRenderer(canvas) {
     ctx.fillStyle = PALETTE.text;
     const wrapped = wrapText(ctx, line, 520);
     wrapped.forEach((text, i) => ctx.fillText(text, FIELD.width / 2, panelY + 92 + i * 22));
+    const signalsDone = state.anomalies.filter((entry) => entry.taken).length;
     const rows = [
       ['Credits earned', `${state.credits}`],
       ['Sites charted', `${state.charted} / ${QUOTA}`],
+      ['Signals resolved', `${signalsDone} / ${state.anomalies.length}`],
+      ['Survey grade', won ? (state.grade ?? '—') : '—'],
       ['Time left', formatClock(state.clock)],
       ['Fuel left', `${Math.ceil(state.fuel)}`],
       ['Best survey', `${Math.max(best, state.credits)} credits`],
     ];
     ctx.textAlign = 'left';
-    let y = panelY + 150;
+    let y = panelY + 138;
     rows.forEach(([label, value]) => {
       ctx.font = `600 15px ${FONT}`;
       ctx.fillStyle = PALETTE.muted;
@@ -841,14 +1060,14 @@ export function createRenderer(canvas) {
       ctx.textAlign = 'right';
       ctx.fillText(value, panelX + 530, y);
       ctx.textAlign = 'left';
-      y += 30;
+      y += 28;
     });
     const pulse = 0.65 + 0.35 * Math.sin(state.time * 3);
     ctx.globalAlpha = pulse;
     ctx.font = `800 19px ${FONT}`;
     ctx.fillStyle = PALETTE.credits;
     ctx.textAlign = 'center';
-    ctx.fillText('PRESS SPACE TO FLY AGAIN', FIELD.width / 2, panelY + 336);
+    ctx.fillText('PRESS SPACE TO FLY AGAIN', FIELD.width / 2, panelY + 348);
     ctx.globalAlpha = 1;
     ctx.textAlign = 'left';
   }
@@ -880,7 +1099,9 @@ export function createRenderer(canvas) {
         drawSiteLabel(state, site, pos, overview);
       }
       drawShards(state);
+      drawAnomalies(state);
       drawParticles(state);
+      drawShockwaves(state);
       drawShip(state);
       drawScan(state);
       if (screen === SCREEN_PLAY) drawNavTarget(navWorld);
@@ -889,11 +1110,11 @@ export function createRenderer(canvas) {
       drawLog(state);
       drawHints();
       drawScanButton(state, screen);
-      drawBanner(state);
-      drawFlash(state);
       if (screen === SCREEN_TITLE) drawTitle(state, best);
       else if (screen === SCREEN_PAUSED) drawPaused();
       else if (screen === SCREEN_OVER) drawOver(state, best);
+      drawBanner(state);
+      drawFlash(state);
     },
   };
 }
