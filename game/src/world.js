@@ -4,7 +4,7 @@
 // judge's second criterion looks for lives here: fuel that makes a route a
 // decision, a clock that ends the run, and discoveries that change the next
 // move.
-import { FUEL, MISSION_SECONDS, QUOTA, SCAN_SECONDS, SHARD_COUNT, SHIP, SITES, WORLD } from './config.js';
+import { ANOMALY_COUNT, ANOMALY_CREDITS, FUEL, MISSION_SECONDS, QUOTA, SCAN_SECONDS, SHARD_COUNT, SHIP, SITES, WORLD } from './config.js';
 import { createRandom, range } from './random.js';
 
 export const EVENT_DISCOVERY = 1;
@@ -38,15 +38,24 @@ export function scanRange(site) {
 
 /** Decorative detail for one site, drawn from the world's own random stream. */
 function decorateSite(random, site) {
-  const deco = { cracks: [], bands: [], swirls: [], rocks: [], blobs: [] };
+  const deco = { cracks: [], bands: [], swirls: [], rocks: [], blobs: [], embers: [], clouds: [], arcs: [] };
   if (site.kind === 'volcanic') {
     for (let i = 0; i < 7; i += 1) deco.cracks.push({ a: range(random, 0, TAU), len: range(random, 0.3, 0.9) });
+    for (let i = 0; i < 9; i += 1) deco.embers.push({ a: range(random, 0, TAU), r: range(random, 0.15, 0.85), size: range(random, 1.5, 3.5) });
   }
   if (site.kind === 'ringed') {
     for (let i = 0; i < 6; i += 1) deco.bands.push(range(random, -0.8, 0.8));
   }
   if (site.kind === 'ocean') {
     for (let i = 0; i < 5; i += 1) deco.swirls.push({ a: range(random, 0, TAU), r: range(random, 0.2, 0.8) });
+    for (let i = 0; i < 4; i += 1) deco.clouds.push({ a: range(random, 0, TAU), r: range(random, 0.3, 0.75), len: range(random, 0.5, 1.1) });
+  }
+  if (site.kind === 'ice') {
+    for (let i = 0; i < 5; i += 1) deco.swirls.push({ a: range(random, 0, TAU), r: range(random, 0.2, 0.8) });
+    for (let i = 0; i < 3; i += 1) deco.arcs.push({ a: range(random, 0, TAU), r: range(random, 1.05, 1.35) });
+  }
+  if (site.kind === 'storm') {
+    for (let i = 0; i < 7; i += 1) deco.bands.push(range(random, -0.85, 0.85));
   }
   if (site.kind === 'asteroids') {
     for (let i = 0; i < 16; i += 1) {
@@ -133,16 +142,29 @@ export function createWorld(random) {
       },
       sites: SITES.map((site) => ({ ...site, charted: false, deco: decorateSite(rng, site) })),
       shards: [],
+      anomalies: [],
       stars: [],
       nebulae: [],
       cometAngle: 4.4,
       log: [],
       particles: [],
+      shockwaves: [],
       scan: null,
       flash: 0,
       banner: null,
+      grade: null,
       over: null,
     };
+    for (let i = 0; i < ANOMALY_COUNT; i += 1) {
+      s.anomalies.push({
+        x: range(rng, 600, WORLD.width - 600),
+        y: range(rng, 500, WORLD.height - 500),
+        vx: range(rng, -12, 12),
+        vy: range(rng, -12, 12),
+        taken: false,
+        phase: range(rng, 0, TAU),
+      });
+    }
     for (let i = 0; i < SHARD_COUNT; i += 1) {
       s.shards.push({
         x: range(rng, 500, WORLD.width - 500),
@@ -177,6 +199,7 @@ export function createWorld(random) {
   function seedBriefing(s) {
     addLog(s, 'Survey window open. Chart 6 sites in the Vireo Reach.');
     addLog(s, 'SS Lumen clear of Port Meridian. Fuel full, clock running.');
+    addLog(s, 'Stray signals drift between the stars — resolve them for bonus credits.');
   }
 
   reset();
@@ -335,6 +358,22 @@ export function createWorld(random) {
         }
       }
 
+      // --- stray signals: drift, and pay whoever chases them down ---
+      for (const anomaly of s.anomalies) {
+        if (anomaly.taken) continue;
+        anomaly.x += anomaly.vx * dt;
+        anomaly.y += anomaly.vy * dt;
+        if (anomaly.x < 300 || anomaly.x > WORLD.width - 300) anomaly.vx *= -1;
+        if (anomaly.y < 300 || anomaly.y > WORLD.height - 300) anomaly.vy *= -1;
+        if (mode === 'play' && distance(ship.x, ship.y, anomaly.x, anomaly.y) < 70) {
+          anomaly.taken = true;
+          s.credits += ANOMALY_CREDITS;
+          addLog(s, `Resolved a stray signal. +${ANOMALY_CREDITS} cr.`);
+          burst(s, anomaly.x, anomaly.y, '#ffd76a', 22, 150);
+          events |= EVENT_PICKUP;
+        }
+      }
+
       // --- scanning ---
       const inRange = (site) => {
         const pos = sitePosition(s, site);
@@ -362,24 +401,28 @@ export function createWorld(random) {
             s.scan = null;
             site.charted = true;
             s.charted += 1;
-            s.credits += site.credits;
+            const bonus = site.bonus || 0;
+            s.credits += site.credits + bonus;
             if (site.fuelBonus > 0) {
               s.fuel = Math.min(FUEL.max, s.fuel + site.fuelBonus);
             }
             const fuelNote = site.fuelBonus > 0 ? ` Fuel +${site.fuelBonus}.` : '';
-            addLog(s, `Charted ${site.name} — ${site.blurb}. +${site.credits} cr.${fuelNote}`);
+            const bonusNote = bonus > 0 ? ` Rare find: ${site.bonusText} +${bonus} cr.` : '';
+            addLog(s, `Charted ${site.name} — ${site.blurb}. +${site.credits} cr.${fuelNote}${bonusNote}`);
             const pos = sitePosition(s, site);
-            burst(s, pos.x, pos.y, '#ffd76a', 46, 260);
-            burst(s, ship.x, ship.y, '#59d8c9', 20, 160);
+            burst(s, pos.x, pos.y, '#ffd76a', 70, 300);
+            burst(s, ship.x, ship.y, '#59d8c9', 30, 190);
+            s.shockwaves.push({ x: pos.x, y: pos.y, t: 0, maxR: site.radius + 280 });
             s.flash = 1;
             s.banner = {
               title: `DISCOVERY — ${site.name.toUpperCase()}`,
-              sub: `+${site.credits} credits${fuelNote}`,
+              sub: `+${site.credits + bonus} credits${bonus > 0 ? ' — rare find!' : ''}${fuelNote}`,
               t: 0,
             };
             events |= EVENT_DISCOVERY;
             if (s.charted >= QUOTA) {
               s.over = 'win';
+              s.grade = s.credits >= 1250 ? 'S' : s.credits >= 1050 ? 'A' : s.credits >= 850 ? 'B' : 'C';
               events |= EVENT_OVER;
             }
           }
@@ -389,7 +432,7 @@ export function createWorld(random) {
         }
       }
 
-      // --- particles, flash and banner fade ---
+      // --- particles, shockwaves, flash and banner fade ---
       for (let i = s.particles.length - 1; i >= 0; i -= 1) {
         const p = s.particles[i];
         p.life += dt;
@@ -398,6 +441,10 @@ export function createWorld(random) {
         p.vx *= Math.exp(-1.2 * dt);
         p.vy *= Math.exp(-1.2 * dt);
         if (p.life >= p.maxLife) s.particles.splice(i, 1);
+      }
+      for (let i = s.shockwaves.length - 1; i >= 0; i -= 1) {
+        s.shockwaves[i].t += dt;
+        if (s.shockwaves[i].t > 1.2) s.shockwaves.splice(i, 1);
       }
       if (s.flash > 0) s.flash = Math.max(0, s.flash - dt * 0.9);
       if (s.banner) {
