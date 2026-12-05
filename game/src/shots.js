@@ -14,13 +14,21 @@ const END_LIMIT_SECONDS = 900;
 
 /**
  * Where the autopilot wants to be next: the depot when the tank is low, else
- * the nearest uncharted site (the comet included). Returns a world point.
+ * the preferred site when one is set and still uncharted, else the nearest
+ * uncharted site (the comet included). Returns a world point.
  */
-function pickDestination(world) {
+function pickDestination(world, preferId) {
   const state = world.state;
   if (state.fuel < FUEL.low + 8 && state.charted < 6) {
     const depot = world.depot();
     return { x: depot.x, y: depot.y + 40 };
+  }
+  if (preferId) {
+    const preferred = state.sites.find((entry) => entry.id === preferId && !entry.charted);
+    if (preferred) {
+      const pos = world.sitePosition(preferred);
+      return { x: pos.x, y: pos.y, site: preferred };
+    }
   }
   const site = world.nearestUnchartedSite();
   if (!site) return null;
@@ -32,7 +40,7 @@ function pickDestination(world) {
  * One autopilot decision for this step: a nav point in world pixels, or null
  * when the ship should hold still, plus whether to ask for a scan.
  */
-function autopilot(world) {
+function autopilot(world, preferId) {
   const state = world.state;
   const ship = state.ship;
 
@@ -49,7 +57,7 @@ function autopilot(world) {
     return { nav: null, wantScan: false };
   }
 
-  const destination = pickDestination(world);
+  const destination = pickDestination(world, preferId);
   if (!destination) return { nav: null, wantScan: false };
 
   // Close enough to a site to scan it: stop, then scan.
@@ -66,10 +74,10 @@ function autopilot(world) {
 }
 
 /** Step the world forward with the autopilot, for up to `seconds`. */
-function flyFor(world, seconds, stopOnDiscovery) {
+function flyFor(world, seconds, stopOnDiscovery, preferId) {
   const steps = Math.floor(seconds / STEP);
   for (let index = 0; index < steps; index += 1) {
-    const decision = autopilot(world);
+    const decision = autopilot(world, preferId);
     const events = world.step(
       STEP,
       { thrust: { x: 0, y: 0, active: false }, nav: decision.nav, wantScan: decision.wantScan },
@@ -88,14 +96,15 @@ function flyFor(world, seconds, stopOnDiscovery) {
 export function stageShot(name, world) {
   world.reset();
   if (name === 'flight') {
-    // A few seconds of title drift, then launch and fly to the first site,
-    // freezing the frame mid-scan: beam, progress ring and planet in view.
+    // A few seconds of title drift, then launch and fly to the ringed giant
+    // Tessellate, freezing the frame mid-scan: beam, progress ring and the
+    // banded planet in view.
     for (let index = 0; index < 4 / STEP; index += 1) {
       world.step(STEP, { thrust: { x: 0, y: 0, active: false }, nav: null, wantScan: false }, 'title');
     }
     const cap = Math.floor(90 / STEP);
     for (let index = 0; index < cap; index += 1) {
-      const decision = autopilot(world);
+      const decision = autopilot(world, 'tessellate');
       world.step(
         STEP,
         { thrust: { x: 0, y: 0, active: false }, nav: decision.nav, wantScan: decision.wantScan },
@@ -111,8 +120,9 @@ export function stageShot(name, world) {
     for (let index = 0; index < 4 / STEP; index += 1) {
       world.step(STEP, { thrust: { x: 0, y: 0, active: false }, nav: null, wantScan: false }, 'title');
     }
-    // Fly until a scan lands, then freeze the frame on the discovery flash.
-    const result = flyFor(world, DISCOVERY_SECONDS, true);
+    // Fly to the volcanic world Emberfall until a scan lands, then freeze
+    // the frame on the discovery flash over the lava-lit planet.
+    const result = flyFor(world, DISCOVERY_SECONDS, true, 'emberfall');
     if (!result.discovered) {
       // The pilot never reached a site in time: fall back to the flight scene.
       return { screen: SCREEN_PLAY, best: 0 };
