@@ -4,7 +4,7 @@
 // judge's second criterion looks for lives here: fuel that makes a route a
 // decision, a clock that ends the run, and discoveries that change the next
 // move.
-import { ANOMALY_COUNT, ANOMALY_CREDITS, FUEL, MISSION_SECONDS, QUOTA, SCAN_SECONDS, SHARD_COUNT, SHIP, SITES, WORLD } from './config.js';
+import { ANOMALY_COUNT, ANOMALY_CREDITS, BOOST, FUEL, MISSION_SECONDS, QUOTA, SCAN_SECONDS, SHARD_COUNT, SHIP, SITES, WORLD } from './config.js';
 import { createRandom, range } from './random.js';
 
 export const EVENT_DISCOVERY = 1;
@@ -138,7 +138,7 @@ export function createWorld(random) {
       charted: 0,
       ship: {
         x: BERTH.x, y: BERTH.y, vx: 0, vy: 0,
-        heading: -Math.PI / 2, thrusting: false, thrustX: 0, thrustY: 0,
+        heading: -Math.PI / 2, thrusting: false, thrustX: 0, thrustY: 0, boosting: false,
       },
       sites: SITES.map((site) => ({ ...site, charted: false, deco: decorateSite(rng, site) })),
       shards: [],
@@ -174,7 +174,7 @@ export function createWorld(random) {
       });
     }
     for (let layer = 0; layer < 3; layer += 1) {
-      const count = layer === 0 ? 110 : layer === 1 ? 80 : 55;
+      const count = layer === 0 ? 170 : layer === 1 ? 120 : 80;
       for (let i = 0; i < count; i += 1) {
         s.stars.push({
           x: range(rng, 0, WORLD.width),
@@ -182,6 +182,8 @@ export function createWorld(random) {
           layer,
           size: range(rng, 0.6, layer === 0 ? 1.4 : 2.2),
           phase: range(rng, 0, TAU),
+          // Most stars are white; a few burn blue or amber.
+          tint: rng() < 0.72 ? 0 : rng() < 0.5 ? 1 : 2,
         });
       }
     }
@@ -242,7 +244,7 @@ export function createWorld(random) {
 
     /**
      * Advance the world one fixed step.
-     * control: { thrust: {x, y, active}, nav: {x, y} | null, wantScan: boolean }
+     * control: { thrust: {x, y, active}, nav: {x, y} | null, wantScan: boolean, boost: boolean }
      * mode: 'title' (the ship idles at its berth, clock frozen) or 'play'.
      * Returns a bitmask of EVENT_* values for this step.
      */
@@ -293,9 +295,14 @@ export function createWorld(random) {
       }
 
       if (thrusting) {
-        ship.vx += tx * SHIP.accel * dt;
-        ship.vy += ty * SHIP.accel * dt;
-        if (mode === 'play') s.fuel = Math.max(0, s.fuel - FUEL.thrustPerSecond * dt);
+        const boost = Boolean(control.boost) && s.fuel > 0;
+        const accel = SHIP.accel * (boost ? BOOST.accelMult : 1);
+        ship.vx += tx * accel * dt;
+        ship.vy += ty * accel * dt;
+        if (mode === 'play') {
+          s.fuel = Math.max(0, s.fuel - FUEL.thrustPerSecond * (boost ? BOOST.fuelMult : 1) * dt);
+        }
+        ship.boosting = boost;
         ship.thrustX = tx;
         ship.thrustY = ty;
         // Exhaust: two puffs a step behind the engines.
@@ -312,16 +319,18 @@ export function createWorld(random) {
           });
         }
       }
+      if (!thrusting) ship.boosting = false;
       ship.thrusting = thrusting;
 
-      // Drag, speed cap, drift.
+      // Drag, speed cap, drift. Boosting raises the cap while it lasts.
       const dragFactor = Math.exp(-SHIP.drag * dt);
       ship.vx *= dragFactor;
       ship.vy *= dragFactor;
       const speed = Math.hypot(ship.vx, ship.vy);
-      if (speed > SHIP.maxSpeed) {
-        ship.vx = (ship.vx / speed) * SHIP.maxSpeed;
-        ship.vy = (ship.vy / speed) * SHIP.maxSpeed;
+      const topSpeed = SHIP.maxSpeed * (ship.boosting ? BOOST.maxMult : 1);
+      if (speed > topSpeed) {
+        ship.vx = (ship.vx / speed) * topSpeed;
+        ship.vy = (ship.vy / speed) * topSpeed;
       }
       ship.x = clamp(ship.x + ship.vx * dt, 24, WORLD.width - 24);
       ship.y = clamp(ship.y + ship.vy * dt, 24, WORLD.height - 24);
@@ -417,11 +426,13 @@ export function createWorld(random) {
             s.banner = {
               title: `DISCOVERY — ${site.name.toUpperCase()}`,
               sub: `+${site.credits + bonus} credits${bonus > 0 ? ' — rare find!' : ''}${fuelNote}`,
+              blurb: site.blurb,
               t: 0,
             };
             events |= EVENT_DISCOVERY;
             if (s.charted >= QUOTA) {
               s.over = 'win';
+              s.banner = null;
               s.grade = s.credits >= 1250 ? 'S' : s.credits >= 1050 ? 'A' : s.credits >= 850 ? 'B' : 'C';
               events |= EVENT_OVER;
             }
@@ -456,10 +467,12 @@ export function createWorld(random) {
       if (mode === 'play' && !s.over) {
         if (s.fuel <= 0 && !docked) {
           s.over = 'stranded';
+          s.banner = null;
           addLog(s, 'Fuel empty. SS Lumen is adrift — survey over.');
           events |= EVENT_OVER;
         } else if (s.clock <= 0) {
           s.over = 'timeout';
+          s.banner = null;
           addLog(s, 'Survey window closed before the quota was met.');
           events |= EVENT_OVER;
         }

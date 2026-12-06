@@ -100,6 +100,11 @@ export function createInput(canvas) {
         keys.has('ArrowUp') || keys.has('ArrowDown') || keys.has('ArrowLeft') || keys.has('ArrowRight');
     },
 
+    /** True while the pilot holds Shift: a harder, thirstier burn. */
+    boosting() {
+      return keys.has('ShiftLeft') || keys.has('ShiftRight');
+    },
+
     /** The current nav target in screen pixels, or null. */
     get navTarget() {
       return navTarget;

@@ -13,15 +13,26 @@ const DISCOVERY_SECONDS = 120;
 const END_LIMIT_SECONDS = 900;
 
 /**
+ * Refuel hysteresis for the autopilot: once the tank runs low it stays at
+ * the depot until it is nearly full. Leaving the depot the moment fuel
+ * crossed the low line stranded v3's end shot in a depot/site loop.
+ */
+let refueling = false;
+
+/**
  * Where the autopilot wants to be next: the depot when the tank is low, else
  * the preferred site when one is set and still uncharted, else the nearest
  * uncharted site (the comet included). Returns a world point.
  */
 function pickDestination(world, preferId) {
   const state = world.state;
-  if (state.fuel < FUEL.low + 8 && state.charted < 6) {
-    const depot = world.depot();
-    return { x: depot.x, y: depot.y + 40 };
+  if (state.fuel < FUEL.low + 8) refueling = true;
+  if (refueling) {
+    if (state.fuel >= 98) refueling = false;
+    else {
+      const depot = world.depot();
+      return { x: depot.x, y: depot.y + 40 };
+    }
   }
   if (preferId) {
     const preferred = state.sites.find((entry) => entry.id === preferId && !entry.charted);
@@ -37,6 +48,19 @@ function pickDestination(world, preferId) {
 }
 
 /**
+ * The spot the ship holds while it scans a site: inside the scan ring but
+ * off to one side of the planet (a fixed angle per site), so the ship stays
+ * visible beside the world it is scanning instead of hiding behind it.
+ */
+function holdPoint(world, site) {
+  const pos = world.sitePosition(site);
+  const index = world.state.sites.findIndex((entry) => entry.id === site.id);
+  const angle = index * 1.7 + 0.6;
+  const dist = scanRange(site) - 60;
+  return { x: pos.x + Math.cos(angle) * dist, y: pos.y + Math.sin(angle) * dist };
+}
+
+/**
  * One autopilot decision for this step: a nav point in world pixels, or null
  * when the ship should hold still, plus whether to ask for a scan.
  */
@@ -44,15 +68,15 @@ function autopilot(world, preferId) {
   const state = world.state;
   const ship = state.ship;
 
-  // Hold still inside a scan ring while a scan runs.
+  // Hold near the scan hold point while a scan runs: only steer back when
+  // the ship is about to drift out of the ring, or is moving far too fast.
   if (state.scan) {
     const site = state.sites.find((entry) => entry.id === state.scan.siteId);
     const pos = world.sitePosition(site);
-    const dist = Math.hypot(ship.x - pos.x, ship.y - pos.y);
+    const distC = Math.hypot(ship.x - pos.x, ship.y - pos.y);
     const speed = Math.hypot(ship.vx, ship.vy);
-    if (dist > scanRange(site) - 30 || speed > 60) {
-      // Ease back toward the site's centre, gently.
-      return { nav: { x: pos.x, y: pos.y }, wantScan: false };
+    if (distC > scanRange(site) - 30 || speed > 140) {
+      return { nav: holdPoint(world, site), wantScan: false };
     }
     return { nav: null, wantScan: false };
   }
@@ -60,14 +84,19 @@ function autopilot(world, preferId) {
   const destination = pickDestination(world, preferId);
   if (!destination) return { nav: null, wantScan: false };
 
-  // Close enough to a site to scan it: stop, then scan.
+  // Close enough to a site to scan it: inside the ring, roughly at the hold
+  // point and slow enough, start the scan; else drift over to the hold point.
+  // (Demanding an exact stop at the hold point cost v3's end shot the game:
+  // the ship oscillated around the point and never scanned.)
   if (destination.site) {
     const pos = world.sitePosition(destination.site);
+    const hold = holdPoint(world, destination.site);
+    const holdDist = Math.hypot(ship.x - hold.x, ship.y - hold.y);
     const dist = Math.hypot(ship.x - pos.x, ship.y - pos.y);
     const speed = Math.hypot(ship.vx, ship.vy);
     if (dist <= scanRange(destination.site) - 40) {
-      if (speed > 55) return { nav: { x: pos.x, y: pos.y }, wantScan: false };
-      return { nav: null, wantScan: true };
+      if (holdDist <= 90 && speed <= 90) return { nav: null, wantScan: true };
+      return { nav: hold, wantScan: false };
     }
   }
   return { nav: { x: destination.x, y: destination.y }, wantScan: false };
@@ -94,6 +123,7 @@ function flyFor(world, seconds, stopOnDiscovery, preferId) {
  * the best score to show. Any other name stages the title overview.
  */
 export function stageShot(name, world) {
+  refueling = false;
   world.reset();
   if (name === 'flight') {
     // A few seconds of title drift, then launch and fly to the ringed giant

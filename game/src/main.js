@@ -119,6 +119,7 @@ function runGame() {
         thrust: input.thrustDirection(),
         nav: input.steeringByHand ? null : navWorld,
         wantScan: scanQueued,
+        boost: input.boosting(),
       },
       'play',
     );

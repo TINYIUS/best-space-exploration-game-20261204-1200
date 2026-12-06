@@ -4,7 +4,7 @@
 // canvas is a fixed 1280x720 logical area scaled to the window; the camera
 // follows the ship across the map, and zooms out to the whole Reach on the
 // title screen.
-import { FIELD, FONT, FONT_MONO, LOG_PANEL, MINIMAP, MISSION_SECONDS, PALETTE, QUOTA, SCAN_BUTTON, WORLD } from './config.js';
+import { FIELD, FONT, FONT_MONO, GALAXIES, LOG_PANEL, MINIMAP, MISSION_SECONDS, PALETTE, QUOTA, SCAN_BUTTON, WORLD } from './config.js';
 import { scanRange } from './world.js';
 
 export const SCREEN_TITLE = 'title';
@@ -125,6 +125,29 @@ export function createRenderer(canvas) {
     ctx.fillRect(0, 0, FIELD.width, FIELD.height);
 
     const view = viewWorldRect();
+    // Distant galaxies: soft spiral smudges pinned to the map.
+    for (const galaxy of GALAXIES) {
+      const pos = worldToScreen(galaxy.x, galaxy.y);
+      const r = galaxy.r * camera.zoom;
+      if (pos.x + r < 0 || pos.x - r > FIELD.width || pos.y + r < 0 || pos.y - r > FIELD.height) continue;
+      ctx.save();
+      ctx.translate(pos.x, pos.y);
+      ctx.rotate(galaxy.tilt);
+      const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+      glow.addColorStop(0, `rgba(${galaxy.hue}, 0.20)`);
+      glow.addColorStop(0.55, `rgba(${galaxy.hue}, 0.08)`);
+      glow.addColorStop(1, `rgba(${galaxy.hue}, 0)`);
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r, r * 0.42, 0, 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = `rgba(${galaxy.hue}, 0.35)`;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 0.34, r * 0.13, 0, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+    }
+
     for (const nebula of state.nebulae) {
       const pos = worldToScreen(nebula.x, nebula.y);
       const r = nebula.r * camera.zoom;
@@ -143,9 +166,22 @@ export function createRenderer(canvas) {
       const screenY = wrap((star.y - camera.y * parallax) * camera.zoom + FIELD.height / 2, FIELD.height);
       const twinkle = 0.55 + 0.45 * Math.sin(state.time * 1.7 + star.phase);
       ctx.globalAlpha = twinkle * (star.layer === 0 ? 0.5 : star.layer === 1 ? 0.75 : 1);
-      ctx.fillStyle = star.layer === 2 ? PALETTE.star : PALETTE.starDim;
+      ctx.fillStyle = star.tint === 1 ? '#bcd6ff' : star.tint === 2 ? '#ffd9a0' : star.layer === 2 ? PALETTE.star : PALETTE.starDim;
       const size = star.size * (camera.zoom >= 1 ? 1 : 0.8);
       ctx.fillRect(screenX, screenY, size, size);
+      // The brightest stars throw a little cross of light.
+      if (star.layer === 2 && star.size >= 1.9) {
+        ctx.globalAlpha = twinkle * 0.5;
+        ctx.strokeStyle = star.tint === 1 ? '#bcd6ff' : star.tint === 2 ? '#ffd9a0' : PALETTE.star;
+        ctx.lineWidth = 1;
+        const arm = size * 3.2;
+        ctx.beginPath();
+        ctx.moveTo(screenX - arm, screenY);
+        ctx.lineTo(screenX + arm, screenY);
+        ctx.moveTo(screenX, screenY - arm);
+        ctx.lineTo(screenX, screenY + arm);
+        ctx.stroke();
+      }
     }
     ctx.globalAlpha = 1;
 
@@ -473,6 +509,27 @@ export function createRenderer(canvas) {
       }
     }
 
+    // A moon on its own slow orbit, for the worlds that have one.
+    if (site.moon) {
+      const angle = t * 0.22 + site.moon.phase;
+      const orbitR = site.moon.orbit * camera.zoom;
+      ctx.strokeStyle = 'rgba(200, 214, 232, 0.18)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(pos.x, pos.y, orbitR, 0, TAU);
+      ctx.stroke();
+      const mx = pos.x + Math.cos(angle) * orbitR;
+      const my = pos.y + Math.sin(angle) * orbitR;
+      ctx.fillStyle = site.moon.color;
+      ctx.beginPath();
+      ctx.arc(mx, my, Math.max(2, site.moon.size * camera.zoom), 0, TAU);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+      ctx.beginPath();
+      ctx.arc(mx - site.moon.size * camera.zoom * 0.25, my - site.moon.size * camera.zoom * 0.25, Math.max(1.5, site.moon.size * camera.zoom * 0.55), 0, TAU);
+      ctx.fill();
+    }
+
     // Comet: bright head, tail streaming behind its motion.
     if (site.kind === 'comet') {
       const velAngle = Math.atan2(Math.cos(state.cometAngle) * 420, -Math.sin(state.cometAngle) * 760);
@@ -510,18 +567,29 @@ export function createRenderer(canvas) {
     const ship = state.ship;
     const near = Math.hypot(ship.x - position.x, ship.y - position.y) < 900;
     if (!overview && !near && site.kind !== 'depot') return;
-    // On the title screen a label under the big title would be unreadable.
-    if (overview && pos.y - r - 26 < 108 && pos.x > 300 && pos.x < 960) return;
+    ctx.font = `600 ${overview ? 15 : 13}px ${FONT}`;
+    const label = site.charted ? `${site.name} · charted` : site.name;
+    const width = ctx.measureText(label).width + 12;
+    const y = pos.y - r - 8;
+    const box = { x: pos.x - width / 2, y: y - 18, w: width, h: 20 };
+    const overlaps = (rect) => box.x < rect.x + rect.w && box.x + box.w > rect.x && box.y < rect.y + rect.h && box.y + box.h > rect.y;
+    // Never let a label sit under the HUD bar, the star map, the log or the
+    // scan button — v2's overview had labels hiding behind those panels.
+    if (overlaps({ x: 0, y: 0, w: FIELD.width, h: 46 })) return;
+    if (overlaps({ x: MINIMAP.x, y: MINIMAP.y, w: MINIMAP.width, h: MINIMAP.height })) return;
+    if (overlaps({ x: LOG_PANEL.x, y: LOG_PANEL.y, w: LOG_PANEL.width, h: LOG_PANEL.height })) return;
+    if (overlaps({ x: SCAN_BUTTON.x, y: SCAN_BUTTON.y, w: SCAN_BUTTON.width, h: SCAN_BUTTON.height })) return;
+    // On the title screen the big title block covers the top centre of the
+    // map (Tessellate sits right behind it): hide labels there.
+    if (overview && overlaps({ x: 280, y: 36, w: 720, h: 112 })) return;
+    // On the title screen the briefing strip covers the bottom of the map.
+    if (overview && box.y + box.h > 560) return;
     // In play a label at the very bottom would sit on the hints line.
     if (!overview && pos.y - r - 8 > FIELD.height - 32) return;
-    ctx.font = `600 ${overview ? 15 : 13}px ${FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
-    const label = site.charted ? `${site.name} · charted` : site.name;
-    const y = pos.y - r - 8;
     ctx.fillStyle = 'rgba(4, 8, 26, 0.6)';
-    const width = ctx.measureText(label).width + 12;
-    roundRect(ctx, pos.x - width / 2, y - 18, width, 20, 5);
+    roundRect(ctx, box.x, box.y, box.w, box.h, 5);
     ctx.fill();
     ctx.fillStyle = site.charted ? PALETTE.accent : PALETTE.text;
     ctx.fillText(label, pos.x, y + 1);
@@ -759,7 +827,11 @@ export function createRenderer(canvas) {
     ctx.font = `700 14px ${FONT_MONO}`;
     ctx.fillStyle = lowFuel ? PALETTE.fuelLow : PALETTE.text;
     ctx.fillText(`${Math.ceil(state.fuel)}`, barX + barWidth + 10, 24);
-    if (lowFuel && screen === SCREEN_PLAY) {
+    if (state.ship.boosting && screen === SCREEN_PLAY) {
+      ctx.fillStyle = PALETTE.engine;
+      ctx.font = `700 12px ${FONT}`;
+      ctx.fillText('BOOST', barX + barWidth + 52, 24);
+    } else if (lowFuel && screen === SCREEN_PLAY) {
       ctx.fillStyle = PALETTE.fuelLow;
       ctx.font = `700 12px ${FONT}`;
       ctx.fillText('LOW — DOCK AT PORT MERIDIAN', barX + barWidth + 48, 24);
@@ -849,14 +921,17 @@ export function createRenderer(canvas) {
     ctx.fillStyle = PALETTE.muted;
     ctx.fillText('SURVEY LOG', LOG_PANEL.x + 10, LOG_PANEL.y + 14);
     ctx.font = `11px ${FONT_MONO}`;
-    const entries = state.log.slice(-5);
+    // The time column is 7 characters wide; give the text the rest, and let
+    // a long entry run to four lines instead of cutting off mid-word (v2).
+    // Three entries fit with four lines each in the taller panel.
+    const entries = state.log.slice(-3);
     let y = LOG_PANEL.y + 36;
     for (const entry of entries) {
       ctx.fillStyle = PALETTE.accent;
       ctx.fillText(entry.t, LOG_PANEL.x + 10, y);
       ctx.fillStyle = PALETTE.text;
-      const lines = wrapText(ctx, entry.text, LOG_PANEL.width - 84);
-      const first = lines.slice(0, 2);
+      const lines = wrapText(ctx, entry.text, LOG_PANEL.width - 70);
+      const first = lines.slice(0, 4);
       for (let i = 0; i < first.length; i += 1) {
         ctx.fillText(first[i], LOG_PANEL.x + 62, y + i * 13);
       }
@@ -870,7 +945,60 @@ export function createRenderer(canvas) {
     ctx.fillStyle = 'rgba(238, 241, 245, 0.75)';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'bottom';
-    ctx.fillText('WASD / arrows — thrust    ·    Click — set course    ·    E — scan    ·    P — pause', 18, FIELD.height - 14);
+    ctx.fillText('WASD / arrows — thrust    ·    Shift — boost    ·    Click — set course    ·    E — scan    ·    P — pause', 18, FIELD.height - 14);
+  }
+
+  // Where to fly next: a chip under the HUD and, when the target is off
+  // screen, a gold arrow on the frame's edge pointing the way.
+  function drawNextTarget(state, screen) {
+    if (screen !== SCREEN_PLAY || state.over) return;
+    let target = null;
+    let bestDistance = Infinity;
+    for (const site of state.sites) {
+      if (site.charted || site.kind === 'depot') continue;
+      const pos = site.kind === 'comet'
+        ? { x: 1400 + Math.cos(state.cometAngle) * 760, y: 1200 + Math.sin(state.cometAngle) * 420 }
+        : site;
+      const d = Math.hypot(state.ship.x - pos.x, state.ship.y - pos.y);
+      if (d < bestDistance) {
+        bestDistance = d;
+        target = { site, pos };
+      }
+    }
+    if (!target) return;
+    const label = `NEXT ▸ ${target.site.name} — ${Math.round(bestDistance)}`;
+    ctx.font = `700 13px ${FONT}`;
+    const width = ctx.measureText(label).width + 20;
+    ctx.fillStyle = 'rgba(8, 14, 34, 0.78)';
+    roundRect(ctx, 18, 58, width, 26, 6);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 215, 106, 0.45)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = PALETTE.anomaly;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, 28, 71);
+    const screenPos = worldToScreen(target.pos.x, target.pos.y);
+    const margin = 46;
+    if (screenPos.x < margin || screenPos.x > FIELD.width - margin || screenPos.y < margin || screenPos.y > FIELD.height - margin) {
+      const clamped = {
+        x: clamp(screenPos.x, margin, FIELD.width - margin),
+        y: clamp(screenPos.y, margin, FIELD.height - margin),
+      };
+      const angle = Math.atan2(screenPos.y - clamped.y, screenPos.x - clamped.x);
+      ctx.save();
+      ctx.translate(clamped.x, clamped.y);
+      ctx.rotate(angle);
+      ctx.fillStyle = PALETTE.anomaly;
+      ctx.beginPath();
+      ctx.moveTo(12, 0);
+      ctx.lineTo(-8, -8);
+      ctx.lineTo(-8, 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   function scanTarget(state) {
@@ -926,6 +1054,12 @@ export function createRenderer(canvas) {
     ctx.font = `600 17px ${FONT}`;
     ctx.fillStyle = PALETTE.text;
     ctx.fillText(banner.sub, FIELD.width / 2, 104);
+    // What was actually found there, under the reward line.
+    if (banner.blurb) {
+      ctx.font = `italic 600 15px ${FONT}`;
+      ctx.fillStyle = PALETTE.muted;
+      ctx.fillText(`— ${banner.blurb} —`, FIELD.width / 2, 132);
+    }
     ctx.globalAlpha = 1;
     ctx.textAlign = 'left';
   }
@@ -944,6 +1078,13 @@ export function createRenderer(canvas) {
     // with the survey's natural route drawn across it in dashed gold.
     ctx.fillStyle = 'rgba(4, 8, 26, 0.22)';
     ctx.fillRect(0, 0, FIELD.width, FIELD.height);
+    // A dark band behind the title lines, so they read cleanly even where
+    // Tessellate sits right behind them (v2's subtitle crossed the planet).
+    const veil = ctx.createLinearGradient(0, 0, 0, 180);
+    veil.addColorStop(0, 'rgba(4, 8, 26, 0.62)');
+    veil.addColorStop(1, 'rgba(4, 8, 26, 0)');
+    ctx.fillStyle = veil;
+    ctx.fillRect(0, 0, FIELD.width, 180);
     const routeIds = ['meridian', 'hollowchoir', 'emberfall', 'tessellate', 'veilmoth', 'bluehour'];
     ctx.strokeStyle = 'rgba(255, 215, 106, 0.4)';
     ctx.setLineDash([8, 8]);
@@ -993,7 +1134,7 @@ export function createRenderer(canvas) {
     ctx.fillText('Fuel is precious and the survey window is eight minutes. Scan what you find, mind your tank, bring the Reach home in the log.', FIELD.width / 2, 592);
     ctx.font = `600 13px ${FONT}`;
     ctx.fillStyle = PALETTE.muted;
-    ctx.fillText('WASD / arrows — thrust      Click — set course      E — scan      P — pause      Dock at Port Meridian to refuel · Ice shards top up the tank · Chase stray signals', FIELD.width / 2, 624);
+    ctx.fillText('WASD / arrows — thrust      Click — set course      E — scan      Shift — boost      P — pause      Dock at Port Meridian to refuel · Ice shards top up the tank · Chase stray signals', FIELD.width / 2, 624);
     const pulse = 0.65 + 0.35 * Math.sin(state.time * 3);
     ctx.globalAlpha = pulse;
     ctx.font = `800 19px ${FONT}`;
@@ -1106,6 +1247,7 @@ export function createRenderer(canvas) {
       drawScan(state);
       if (screen === SCREEN_PLAY) drawNavTarget(navWorld);
       drawHud(state, screen);
+      drawNextTarget(state, screen);
       drawMinimap(state);
       drawLog(state);
       drawHints();

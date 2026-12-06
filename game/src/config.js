@@ -36,6 +36,16 @@ export const SHIP = {
   nose: 20,
 };
 
+/** Boost (hold Shift): harder burn, faster top speed, much thirstier. */
+export const BOOST = {
+  /** Thrust multiplier while boosting. */
+  accelMult: 1.6,
+  /** Top-speed multiplier while boosting. */
+  maxMult: 1.55,
+  /** Fuel-burn multiplier while boosting. */
+  fuelMult: 2.5,
+};
+
 export const FUEL = {
   start: 100,
   max: 100,
@@ -58,7 +68,14 @@ export const SCAN_BUTTON = { x: 1076, y: 646, width: 168, height: 46 };
 export const MINIMAP = { x: 1024, y: 58, width: 220, height: 156 };
 
 /** The survey log panel's rectangle in logical screen pixels. */
-export const LOG_PANEL = { x: 1024, y: 226, width: 220, height: 218 };
+export const LOG_PANEL = { x: 1024, y: 226, width: 220, height: 240 };
+
+/** Distant galaxies pinned to the map, drawn as soft spiral smudges. */
+export const GALAXIES = [
+  { x: 700, y: 380, r: 210, tilt: -0.5, hue: '150, 170, 255' },
+  { x: 2900, y: 1900, r: 260, tilt: 0.4, hue: '255, 200, 150' },
+  { x: 1500, y: 2150, r: 180, tilt: 0.9, hue: '170, 230, 200' },
+];
 
 /**
  * Every place worth reaching in the Vireo Reach. The depot is home base and
@@ -69,9 +86,9 @@ export const LOG_PANEL = { x: 1024, y: 226, width: 220, height: 218 };
 export const SITES = [
   { id: 'meridian', name: 'Port Meridian', kind: 'depot', x: 420, y: 1980, radius: 66, credits: 0, fuelBonus: 0, blurb: 'Home berth. Dock here to refuel.' },
   { id: 'emberfall', name: 'Emberfall', kind: 'volcanic', x: 850, y: 650, radius: 62, credits: 180, fuelBonus: 0, blurb: 'a volcanic world, its lava flows rich in rare metals' },
-  { id: 'tessellate', name: 'Tessellate', kind: 'ringed', x: 1750, y: 420, radius: 86, credits: 150, fuelBonus: 0, blurb: 'a banded giant wearing a bright ring of ice' },
+  { id: 'tessellate', name: 'Tessellate', kind: 'ringed', x: 1750, y: 420, radius: 86, credits: 150, fuelBonus: 0, blurb: 'a banded giant wearing a bright ring of ice', moon: { orbit: 175, size: 9, phase: 1.2, color: '#cfd6e4' } },
   { id: 'veilmoth', name: "Kethra's Veil", kind: 'nebula', x: 2650, y: 640, radius: 120, credits: 200, fuelBonus: 0, bonus: 60, bonusText: 'a charged-dust sample', blurb: 'a violet nebula humming with charged dust' },
-  { id: 'bluehour', name: 'Bluehour', kind: 'ocean', x: 2950, y: 1350, radius: 70, credits: 140, fuelBonus: 0, blurb: 'an ocean world under a thin blue sky' },
+  { id: 'bluehour', name: 'Bluehour', kind: 'ocean', x: 2950, y: 1350, radius: 70, credits: 140, fuelBonus: 0, blurb: 'an ocean world under a thin blue sky', moon: { orbit: 128, size: 7, phase: 3.9, color: '#d8e6ef' } },
   { id: 'shardfield', name: 'Shardfield', kind: 'asteroids', x: 2400, y: 1960, radius: 110, credits: 120, fuelBonus: 25, blurb: 'a drifting field of ice-rich rock' },
   { id: 'hollowchoir', name: 'The Hollow Choir', kind: 'derelict', x: 1350, y: 1450, radius: 58, credits: 220, fuelBonus: 0, bonus: 80, bonusText: 'a black-box recorder', blurb: 'a silent derelict station, its logs intact' },
   { id: 'gallowglass', name: 'Gallowglass', kind: 'comet', x: 620, y: 1180, radius: 34, credits: 160, fuelBonus: 0, blurb: 'a slow comet trailing frozen volatiles' },
